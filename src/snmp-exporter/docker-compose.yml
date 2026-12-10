@@ -1,0 +1,168 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Official Prometheus SNMP
+    # Exporter image
+    # (prom/snmp-exporter on
+    # Docker Hub), version-pinned
+    # to the v0.31.0 tag for
+    # amd64 and arm64 (verified
+    # from the Docker Hub and
+    # registry APIs), not latest
+    # and not the distroless
+    # variant. The image is
+    # bundled unmodified.
+    # Prometheus SNMP Exporter
+    # is Apache-2.0 licensed,
+    # bundled dependencies under
+    # their own licences, and
+    # the Prometheus and SNMP
+    # Exporter names are
+    # trademarks of their
+    # respective owners (see
+    # the .lang, disclosed in
+    # all 26 languages). It
+    # converts SNMP device data
+    # to Prometheus metrics in
+    # one container on this one
+    # port. No external database
+    # is used.
+    image: prom/snmp-exporter:v0.31.0
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # The TOS data folder is
+    # mounted at /data. On first
+    # start the wrapper seeds
+    # the image's own default
+    # snmp.yml (47 modules,
+    # including if_mib, and the
+    # public_v1 / public_v2
+    # auths) into it with mode
+    # 600 and never overwrites
+    # it afterwards (verified
+    # live). Edit snmp.yml in
+    # the app data folder with
+    # the NAS file manager to
+    # set your own SNMP
+    # community names or SNMPv3
+    # credentials, then restart
+    # the app. The seeded
+    # "public" community is the
+    # well-known upstream
+    # default the exporter
+    # presents to devices; it
+    # is not a password
+    # protecting this app.
+    # Privacy: anyone who can
+    # read the app data folder
+    # can read snmp.yml,
+    # including any community
+    # names or credentials you
+    # put in it; protect and
+    # back it up. Deleting the
+    # app data folder deletes
+    # the configuration
+    # (disclosed in all 26
+    # languages).
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/data
+    # HTTP port only (9116
+    # inside the container):
+    # landing page at
+    # http://<NAS>:18342/ and
+    # metrics at
+    # /snmp?target=<device>
+    # &module=if_mib
+    # &auth=public_v2. There is
+    # NO login and no packaged
+    # password, and the HTTP is
+    # unencrypted: anyone who
+    # can reach the port can
+    # make the exporter query
+    # SNMP devices using the
+    # communities configured in
+    # snmp.yml. Use it only on
+    # a trusted LAN and never
+    # expose it to the internet
+    # (see the .lang, disclosed
+    # in all 26 languages).
+    # Only this one host port
+    # is published; SNMP
+    # queries go out over UDP
+    # to devices you specify.
+    ports:
+      - "18342:9116"
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+    # user: "0:0" is DELIBERATE
+    # and required for first
+    # start: the wrapper below
+    # must seed snmp.yml into
+    # the TOS data folder and
+    # chown it to the nobody
+    # user (uid 65534; a TOS
+    # data folder created
+    # root-owned would
+    # otherwise be unwritable);
+    # it then drops privileges
+    # with setpriv and the
+    # exporter itself runs as
+    # the unprivileged uid
+    # 65534, never as root.
+    # This root-start reason is
+    # disclosed in the .lang in
+    # all 26 languages and in
+    # the submission Remarks.
+    # No credential protecting
+    # this app is packaged or
+    # generated: there is no
+    # login (above). The only
+    # seeded secret-shaped
+    # value is the well-known
+    # upstream "public" SNMP
+    # community (above).
+    # Third-party API
+    # disclosure: this package
+    # sends no data to
+    # third-party APIs and no
+    # analytics or telemetry;
+    # it only sends SNMP
+    # queries to devices the
+    # user specifies in scrape
+    # requests, under the
+    # user's control. This is
+    # disclosed in the .lang in
+    # all 26 languages.
+    user: "0:0"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /data
+        if [ ! -f /data/snmp.yml ]; then
+          cp /etc/snmp_exporter/snmp.yml /data/snmp.yml
+          chmod 600 /data/snmp.yml
+        fi
+        chown -R 65534:65534 /data
+        exec setpriv --reuid=65534 --regid=65534 --clear-groups /bin/snmp_exporter --config.file=/data/snmp.yml --web.listen-address=:9116
+    healthcheck:
+      # HTTP probe of /-/healthy
+      # with the image's busybox
+      # wget (verified live;
+      # proxy variables are unset
+      # first because busybox
+      # wget ignores NO_PROXY):
+      # exits 0 only when the
+      # exporter answers.
+      test: ["CMD", "/bin/sh", "-c", "unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; exec /bin/wget -q -O /dev/null http://127.0.0.1:9116/-/healthy"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+x-app-meta:
+  web:
+    port: 18342
+    protocol: http
